@@ -1,0 +1,67 @@
+name: video-chat
+
+services:
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${RVC_WEB_PORT:-8088}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    environment:
+      RVC_HTTP_ADDR: "0.0.0.0:8080"
+      RVC_MYSQL_ADDR: mysql:3306
+      RVC_REDIS_ADDR: redis:6379
+      RVC_MYSQL_PASSWORD: ${RVC_MYSQL_PASSWORD:-rvc-demo-app}
+      RVC_JWT_SIGNING_KEY: ${RVC_JWT_SIGNING_KEY:-random-video-chat-local-demo-signing-key}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # Go 的根路径返回 404，表示 HTTP 已经开始监听。
+      test: ["CMD-SHELL", "wget -S -O /dev/null http://127.0.0.1:8080/ 2>&1 | grep -q 'HTTP/1.1 404'"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: random_video_chat
+      MYSQL_USER: random_video_chat
+      MYSQL_PASSWORD: ${RVC_MYSQL_PASSWORD:-rvc-demo-app}
+      MYSQL_ROOT_PASSWORD: ${RVC_MYSQL_ROOT_PASSWORD:-rvc-demo-root}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql/001_users.sql:/docker-entrypoint-initdb.d/001_users.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--host=127.0.0.1", "--silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mysql-data:
+  redis-data:

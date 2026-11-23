@@ -1,0 +1,8 @@
+CREATE TABLE users (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    username VARBINARY(30) NOT NULL,
+    password_hash VARCHAR(60) CHARACTER SET ascii NOT NULL,
+    bio VARCHAR(100) CHARACTER SET utf8mb4 NOT NULL DEFAULT '',
+    PRIMARY KEY (id),
+    UNIQUE KEY ux_users_username (username)
+) ENGINE=InnoDB;

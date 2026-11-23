@@ -38,7 +38,7 @@ func run() error {
 		User:         "random_video_chat",
 		Passwd:       password,
 		Net:          "tcp",
-		Addr:         localAddr("RVC_MYSQL_PORT", "13306"),
+		Addr:         configuredAddr("RVC_MYSQL_ADDR", "RVC_MYSQL_PORT", "13306"),
 		DBName:       "random_video_chat",
 		Timeout:      3 * time.Second,
 		ReadTimeout:  3 * time.Second,
@@ -54,7 +54,7 @@ func run() error {
 	}
 	defer sqlDB.Close()
 
-	redisClient := cache.NewClient(&redis.Options{Addr: localAddr("RVC_REDIS_PORT", "16379")})
+	redisClient := cache.NewClient(&redis.Options{Addr: configuredAddr("RVC_REDIS_ADDR", "RVC_REDIS_PORT", "16379")})
 	defer redisClient.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	err = redisClient.Ping(ctx).Err()
@@ -71,7 +71,7 @@ func run() error {
 		return fmt.Errorf("configure router proxies: %w", err)
 	}
 	server := &http.Server{Handler: router, ReadHeaderTimeout: 5 * time.Second}
-	listener, err := net.Listen("tcp", localAddr("RVC_HTTP_PORT", "8080"))
+	listener, err := net.Listen("tcp", configuredAddr("RVC_HTTP_ADDR", "RVC_HTTP_PORT", "8080"))
 	if err != nil {
 		return fmt.Errorf("listen for HTTP: %w", err)
 	}
@@ -79,7 +79,10 @@ func run() error {
 	return server.Serve(listener)
 }
 
-func localAddr(portEnv, defaultPort string) string {
+func configuredAddr(addrEnv, portEnv, defaultPort string) string {
+	if addr := os.Getenv(addrEnv); addr != "" {
+		return addr
+	}
 	port := os.Getenv(portEnv)
 	if port == "" {
 		port = defaultPort

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { logout } from '../auth/logout'
+import { refreshSession, type SessionTokens } from '../auth/session'
 import { CallVideos } from '../call/CallVideos'
 import { createMediaCall, isMediaMessage, type CallMedia, type MediaCall, type MediaSignal } from '../call/mediaCall'
+import { changeAccount, type AccountChange, type AccountChangeResult } from '../profile/account'
 import { OwnProfile } from '../profile/OwnProfile'
 
 type MatchPair = {
@@ -70,20 +72,22 @@ function readMessage(data: unknown): Record<string, unknown> | undefined {
   }
 }
 
-export function MatchPanel({ accessToken, userId, onReturnToLogin }: {
-  accessToken: string
+export function MatchPanel({ initialTokens, userId, onReturnToLogin }: {
+  initialTokens: SessionTokens
   userId: string | null
-  onReturnToLogin: (message?: string) => void
+  onReturnToLogin: (message?: string, notice?: string) => void
 }) {
   const [match, setMatch] = useState<MatchState>({ phase: 'idle' })
   const [media, setMedia] = useState<CallMedia | null>(null)
   const active = useRef<MatchConnection | null>(null)
+  const tokens = useRef(initialTokens)
+  const sessionRequest = useRef<AbortController | null>(null)
+  const [sessionBusy, setSessionBusy] = useState(false)
   const [logoutStatus, setLogoutStatus] = useState<'idle' | 'pending' | 'failed'>('idle')
-  const logoutRequest = useRef<AbortController | null>(null)
 
   useEffect(() => () => {
-    const request = logoutRequest.current
-    logoutRequest.current = null
+    const request = sessionRequest.current
+    sessionRequest.current = null
     request?.abort()
 
     const connection = active.current
@@ -91,20 +95,67 @@ export function MatchPanel({ accessToken, userId, onReturnToLogin }: {
     if (connection) closeConnection(connection)
   }, [])
 
-  async function handleLogout() {
-    if (logoutRequest.current) return
-
+  // A refresh rotates both tokens, so do not overlap it with other account operations.
+  function beginSessionRequest() {
+    if (sessionRequest.current) return
     const request = new AbortController()
-    logoutRequest.current = request
-    setLogoutStatus('pending')
-    const sessionEnded = await logout(accessToken, request)
-    if (logoutRequest.current !== request) return
+    sessionRequest.current = request
+    setSessionBusy(true)
+    return request
+  }
 
-    if (sessionEnded) {
-      onReturnToLogin()
-    } else {
-      logoutRequest.current = null
-      setLogoutStatus('failed')
+  function finishSessionRequest(request: AbortController) {
+    if (sessionRequest.current !== request) return
+    sessionRequest.current = null
+    setSessionBusy(false)
+  }
+
+  async function getAccessToken(request: AbortController): Promise<{ accessToken: string } | { error: string }> {
+    if (Date.now() < tokens.current.refreshAt) return { accessToken: tokens.current.accessToken }
+
+    const result = await refreshSession(userId, tokens.current.refreshToken, request.signal)
+    if ('error' in result) return result
+    if (request.signal.aborted || 'expired' in result) {
+      const error = '登录已失效，请重新登录。'
+      if (!request.signal.aborted) onReturnToLogin(error)
+      return { error }
+    }
+
+    tokens.current = result.tokens
+    return { accessToken: tokens.current.accessToken }
+  }
+
+  async function handleLogout() {
+    const request = beginSessionRequest()
+    if (!request) return
+    setLogoutStatus('pending')
+
+    try {
+      const token = await getAccessToken(request)
+      if (request.signal.aborted) return
+      const sessionEnded = 'accessToken' in token && await logout(token.accessToken, request)
+      if (sessionRequest.current !== request) return
+      if (sessionEnded) onReturnToLogin()
+      else setLogoutStatus('failed')
+    } finally {
+      finishSessionRequest(request)
+    }
+  }
+
+  async function handleAccountChange(change: AccountChange): Promise<AccountChangeResult> {
+    const request = beginSessionRequest()
+    if (!request) return { ok: false, error: '有操作正在进行，请稍后重试。' }
+
+    try {
+      const token = change.kind === 'password' ? { accessToken: null } : await getAccessToken(request)
+      if ('error' in token) return { ok: false, error: token.error }
+      const result = await changeAccount(change, token.accessToken, request.signal)
+      if (!request.signal.aborted && result.ok && change.kind === 'password') {
+        onReturnToLogin(undefined, result.message)
+      }
+      return result
+    } finally {
+      finishSessionRequest(request)
     }
   }
 
@@ -265,8 +316,8 @@ export function MatchPanel({ accessToken, userId, onReturnToLogin }: {
     }
   }
 
-  function handleMatchAction() {
-    if (logoutRequest.current) return
+  async function handleMatchAction() {
+    if (sessionRequest.current) return
 
     const current = active.current
     if (current) {
@@ -281,27 +332,37 @@ export function MatchPanel({ accessToken, userId, onReturnToLogin }: {
       return
     }
 
-    let socket: WebSocket
+    const request = beginSessionRequest()
+    if (!request) return
+    setMatch({ phase: 'connecting' })
+
     try {
+      const token = await getAccessToken(request)
+      if (request.signal.aborted) return
+      if ('error' in token) {
+        setMatch({ phase: 'idle', error: token.error })
+        return
+      }
+
       const url = new URL('/ws', window.location.href)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-      socket = new WebSocket(url)
+      const socket = new WebSocket(url)
+      const connection: MatchConnection = { socket, state: { phase: 'connecting' } }
+      active.current = connection
+      setMatch(connection.state)
+      expectResponse(connection)
+
+      socket.onopen = () => {
+        if (active.current === connection) send(connection, { type: 'auth', access_token: token.accessToken })
+      }
+      socket.onmessage = (event) => handleMessage(connection, event.data)
+      socket.onerror = () => fail(connection)
+      socket.onclose = () => fail(connection)
     } catch {
       setMatch({ phase: 'idle', error: retryMessage })
-      return
+    } finally {
+      finishSessionRequest(request)
     }
-
-    const connection: MatchConnection = { socket, state: { phase: 'connecting' } }
-    active.current = connection
-    setMatch(connection.state)
-    expectResponse(connection)
-
-    socket.onopen = () => {
-      if (active.current === connection) send(connection, { type: 'auth', access_token: accessToken })
-    }
-    socket.onmessage = (event) => handleMessage(connection, event.data)
-    socket.onerror = () => fail(connection)
-    socket.onclose = () => fail(connection)
   }
 
   const canUseMatchAction = match.phase === 'idle' || match.phase === 'waiting' || match.phase === 'matched'
@@ -309,9 +370,9 @@ export function MatchPanel({ accessToken, userId, onReturnToLogin }: {
   return (
     <>
       <header className="signed-in-header">
-        <OwnProfile userId={userId} />
+        <OwnProfile userId={userId} busy={sessionBusy} onSave={handleAccountChange} />
         <div className="account-actions">
-          <button type="button" onClick={handleLogout} disabled={logoutStatus === 'pending'}>
+          <button type="button" onClick={handleLogout} disabled={sessionBusy}>
             {logoutStatus === 'pending' ? '登出中…' : '登出'}
           </button>
           {logoutStatus === 'failed' && <p className="error" role="alert">暂时无法登出，请稍后重试。</p>}
@@ -322,7 +383,7 @@ export function MatchPanel({ accessToken, userId, onReturnToLogin }: {
         {media && <CallVideos media={media} />}
         <button
           type="button"
-          disabled={logoutStatus === 'pending' || !canUseMatchAction}
+          disabled={sessionBusy || !canUseMatchAction}
           onClick={handleMatchAction}
         >
           {buttonText[match.phase]}

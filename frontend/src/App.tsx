@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { LoginForm } from './auth/LoginForm'
 import { RegisterForm } from './auth/RegisterForm'
+import type { SessionTokens } from './auth/session'
 import { MatchPanel } from './match/MatchPanel'
 import { readUserId } from './profile/profile'
 
 type Screen =
-  | { session: { accessToken: string; userId: string | null } }
+  | { session: { tokens: SessionTokens; userId: string | null } }
   | { session: null; form: 'login'; loginError?: string; notice?: string }
   | { session: null; form: 'register' }
 
@@ -13,8 +14,8 @@ export function App() {
   const [screen, setScreen] = useState<Screen>({ session: null, form: 'login' })
   const session = screen.session
 
-  function returnToLogin(loginError = '') {
-    setScreen((current) => current.session === session ? { session: null, form: 'login', loginError } : current)
+  function returnToLogin(loginError = '', notice?: string) {
+    setScreen((current) => current.session === session ? { session: null, form: 'login', loginError, notice } : current)
   }
 
   function changeScreen(next: Screen) {
@@ -31,7 +32,7 @@ export function App() {
           />
         ) : (
           <LoginForm
-            onLogin={(accessToken) => changeScreen({ session: { accessToken, userId: readUserId(accessToken) } })}
+            onLogin={(tokens) => changeScreen({ session: { tokens, userId: readUserId(tokens.accessToken) } })}
             onRegister={() => changeScreen({ session: null, form: 'register' })}
             initialError={screen.loginError ?? ''}
             notice={screen.notice}
@@ -44,7 +45,7 @@ export function App() {
   return (
     <main className="page signed-in">
       <MatchPanel
-        accessToken={screen.session.accessToken}
+        initialTokens={screen.session.tokens}
         userId={screen.session.userId}
         onReturnToLogin={returnToLogin}
       />

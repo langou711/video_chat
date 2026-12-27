@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { login } from './login'
+import type { SessionTokens } from './session'
 
 export function LoginForm({ onLogin, onRegister, initialError, notice }: {
-  onLogin: (accessToken: string) => void
+  onLogin: (tokens: SessionTokens) => void
   onRegister: () => void
   initialError: string
   notice?: string
@@ -33,8 +34,8 @@ export function LoginForm({ onLogin, onRegister, initialError, notice }: {
     }, pending)
     if (request.current !== pending) return
 
-    if ('accessToken' in result) {
-      onLogin(result.accessToken)
+    if ('tokens' in result) {
+      onLogin(result.tokens)
     } else {
       request.current = null
       setError(result.error)

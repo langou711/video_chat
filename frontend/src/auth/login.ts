@@ -1,9 +1,11 @@
+import { readSessionTokens, type SessionTokens } from './session'
+
 type LoginCredentials = {
   username: string
   password: string
 }
 
-type LoginResult = { accessToken: string } | { error: string }
+type LoginResult = { tokens: SessionTokens } | { error: string }
 
 const timeoutMs = 10_000
 const retryMessage = '暂时无法登录，请稍后重试。'
@@ -19,23 +21,12 @@ export async function login(credentials: LoginCredentials, request: AbortControl
     })
     const data: unknown = await response.json()
 
-    if (typeof data === 'object' && data !== null) {
-      if (
-        response.status === 200 &&
-        'access_token' in data &&
-        typeof data.access_token === 'string' &&
-        data.access_token.trim() !== ''
-      ) {
-        return { accessToken: data.access_token }
-      }
-      if (
-        !response.ok &&
-        'message' in data &&
-        typeof data.message === 'string' &&
-        data.message.trim() !== ''
-      ) {
-        return { error: data.message }
-      }
+    if (response.status === 200) {
+      const tokens = readSessionTokens(data)
+      if (tokens) return { tokens }
+    } else if (!response.ok && typeof data === 'object' && data !== null &&
+        'message' in data && typeof data.message === 'string' && data.message.trim()) {
+      return { error: data.message }
     }
   } catch {
     return { error: retryMessage }

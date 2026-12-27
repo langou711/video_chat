@@ -1,9 +1,15 @@
 import { useEffect, useState } from 'react'
+import { AccountSettings } from './AccountSettings'
+import type { AccountChange, AccountChangeResult } from './account'
 import { loadProfile, type PublicProfile } from './profile'
 
 const profileTimeoutMs = 10_000
 
-export function OwnProfile({ userId }: { userId: string | null }) {
+export function OwnProfile({ userId, busy, onSave }: {
+  userId: string | null
+  busy: boolean
+  onSave: (change: AccountChange) => Promise<AccountChangeResult>
+}) {
   // undefined represents a pending request, and null represents a failed one.
   const [profile, setProfile] = useState<PublicProfile | null>()
   const [attempt, setAttempt] = useState(0)
@@ -33,6 +39,12 @@ export function OwnProfile({ userId }: { userId: string | null }) {
     setAttempt((current) => current + 1)
   }
 
+  async function save(change: AccountChange) {
+    const result = await onSave(change)
+    if (result.ok && change.kind !== 'password') setAttempt((current) => current + 1)
+    return result
+  }
+
   return (
     <div className="own-profile">
       {userId === null ? (
@@ -50,6 +62,7 @@ export function OwnProfile({ userId }: { userId: string | null }) {
           {profile.bio.trim() !== '' && <p className="profile-bio">{profile.bio}</p>}
         </>
       )}
+      <AccountSettings profile={profile} busy={busy} onSave={save} />
     </div>
   )
 }

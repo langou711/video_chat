@@ -53,6 +53,23 @@ body {
   white-space: pre-wrap;
 }
 
+.account-settings {
+  width: min(100%, 24rem);
+}
+
+.account-settings summary {
+  color: #9fe4ce;
+  cursor: pointer;
+}
+
+.account-settings > label, .account-settings form {
+  margin-top: 0.75rem;
+}
+
+.account-settings textarea {
+  resize: vertical;
+}
+
 .account-actions {
   display: grid;
   width: 100%;
@@ -137,7 +154,7 @@ label {
   font-size: 0.9375rem;
 }
 
-input, button {
+input, button, select, textarea {
   min-height: 2.875rem;
   width: 100%;
   border: 1px solid transparent;
@@ -146,7 +163,7 @@ input, button {
   font: inherit;
 }
 
-input {
+input, select, textarea {
   border-color: #58706c;
   color: inherit;
   background: #101e20;
@@ -180,7 +197,7 @@ button:disabled {
   cursor: default;
 }
 
-input:focus-visible, button:focus-visible {
+input:focus-visible, button:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 2px solid #9fe4ce;
   outline-offset: 3px;
 }

@@ -4,7 +4,7 @@ services:
   web:
     build: ./frontend
     ports:
-      - "127.0.0.1:${RVC_WEB_PORT:-8088}:80"
+      - "127.0.0.1:${RVC_WEB_PORT:-9090}:80"
     depends_on:
       backend:
         condition: service_healthy
@@ -29,8 +29,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      # Go 的根路径返回 404，表示 HTTP 已经开始监听。
-      test: ["CMD-SHELL", "wget -S -O /dev/null http://127.0.0.1:8080/ 2>&1 | grep -q 'HTTP/1.1 404'"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 3s
       timeout: 3s
       retries: 10

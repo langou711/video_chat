@@ -2,6 +2,7 @@ package http
 
 import (
 	"errors"
+	"net/http"
 
 	"example.com/random-video-chat/backend/internals/auth"
 	"example.com/random-video-chat/backend/internals/cache"
@@ -23,8 +24,20 @@ func NewRouter(db *gorm.DB, redisClient *redis.Client, signingKey []byte) (*gin.
 		return nil, err
 	}
 	router := gin.New()
-	// /ws 不记录访问 URL，避免错误放进查询串的令牌进入日志；其他 HTTP 日志沿用默认格式。
-	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{"/ws"}}), gin.Recovery())
+
+	loggerConfig := gin.LoggerConfig{
+		SkipPaths: []string{
+			"/ws",      // 避免误放在查询串中的令牌进入日志
+			"/healthz", // 避免高频健康检查产生重复日志
+		},
+	}
+	router.Use(gin.LoggerWithConfig(loggerConfig), gin.Recovery())
+
+	// 只检查 HTTP 服务能否响应，不探测 MySQL 或 Redis。
+	router.GET("/healthz", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"health": "ok"})
+	})
+
 	sessions := cache.NewSessions(redisClient)
 	connections := websocket.NewManager()
 	wsHandler := websocket.NewHandler(issuer, sessions, connections)

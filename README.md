@@ -14,7 +14,9 @@
 docker compose up -d --build --wait
 ```
 
-启动后打开 [http://127.0.0.1:8088/](http://127.0.0.1:8088/)，可以直接注册账号。用两个不同账号在两个浏览器标签页登录，分别点击「开始匹配」，并允许摄像头和麦克风权限，即可在本机验收通话。
+启动后，默认打开 [http://127.0.0.1:9090/](http://127.0.0.1:9090/)。如果在 `.env` 或终端中设置了 `RVC_WEB_PORT`，请使用对应端口。例如，直接复制 `.env.example` 为 `.env` 后，访问地址为 [http://127.0.0.1:8088/](http://127.0.0.1:8088/)。
+
+注册两个不同账号，在两个浏览器标签页分别登录，点击「开始匹配」并允许摄像头和麦克风权限，即可在本机验收通话。
 
 - [前端 Dockerfile](frontend/Dockerfile) 构建 React 网页，由 Nginx 提供网页并转发 HTTP 和 WebSocket 请求。
 - [后端 Dockerfile](backend/Dockerfile) 构建并运行 Go 服务。后端、MySQL 和 Redis 在 Compose 内部网络通信。
@@ -35,6 +37,7 @@ Compose 提供固定的本机演示密码和签名密钥，网站端口仅绑定
 
 | 方法与路径 | 凭据 | 请求参数 | 成功响应 |
 | --- | --- | --- | --- |
+| `GET /healthz` | 无 | 无 | `200`，`{"health":"ok"}` |
 | `POST /user/register` | 无 | `username`、`password`、`confirm_password` | `201`，注册成功提示 |
 | `POST /user/login` | 用户名和密码 | `username`、`password` | `200`，返回访问令牌和刷新令牌 |
 | `POST /user/refresh` | 刷新令牌 | `id`（数字）、`refresh_token` | `200`，返回更新后的令牌 |
@@ -45,6 +48,14 @@ Compose 提供固定的本机演示密码和签名密钥，网站端口仅绑定
 | `POST /user/logout` | 访问令牌 | 空 | `200`，退出登录并关闭该会话的 WebSocket |
 
 登录和刷新成功时，响应字段是 `access_token`、`refresh_token`、`token_type` 和 `expires_in`。访问令牌有效期为 900 秒。
+
+### 后端存活检查
+
+Compose 在后端容器内定期请求 `GET /healthz`，后端通过健康检查后才启动 Web 服务。该接口只检查 Go HTTP 服务能否响应，不检查 MySQL 和 Redis 是否可用。Gin 不记录该路径的访问日志。
+
+```sh
+docker compose exec backend wget -qO- http://127.0.0.1:8080/healthz
+```
 
 ## WebSocket 接口
 

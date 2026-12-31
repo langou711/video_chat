@@ -28,3 +28,10 @@ jobs:
 
             - name: Go test
               run: go test ./...
+
+            - name: Build backend Docker image
+              run: docker build -t video-chat-backend:ci
+
+            - name: Build frontend Docker image
+              working-directory: frontend
+              run: docker build -t video-chat-frontend:ci
